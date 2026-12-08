@@ -1,6 +1,10 @@
-// BTC Tomorrow: Sharpest Price Call Wins — entry writer.
+// BTC Tomorrow: Sharpest Price Call Wins — entry writer for the make.fun
+// bounty u-hamsyh-btc-tomorrow-sharpest-price-call-wins-b4066a94.
 // Writes one two-sentence BTC call for 9 December 2026 to entry.txt in the
-// output directory (MAKEFUN_OUTPUT_DIR, else /output).
+// output directory (MAKEFUN_OUTPUT_DIR, else /output), mode 0644. The call
+// is assembled from computed retracement levels, then validated against the
+// bounty gate (1-400 characters, single line, no control characters) before
+// anything is written.
 //
 // Call thesis (short): the 7 December high at $48,767 failed $21 above the
 // 61.8% retracement of the 4 December flush, the bounce off the 5 December
@@ -21,7 +25,7 @@
 //   with a 25bp hike to 4.00-4.25% already priced and officials expected to
 //   pencil in higher 2027 rates.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const LEG_HIGH = 53638;
@@ -53,11 +57,24 @@ function outputDirectory(): string {
   return "/output";
 }
 
-function main(): void {
-  if (ENTRY.length < 1 || ENTRY.length > 400) {
-    console.error(`entry length ${ENTRY.length} outside the 1-400 character gate`);
+function validateEntry(text: string): void {
+  if (text.length < 1 || text.length > 400) {
+    console.error(`entry length ${text.length} outside the 1-400 character gate`);
     process.exit(1);
   }
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      console.error(
+        `entry contains control character U+${code.toString(16).toUpperCase().padStart(4, "0")}`,
+      );
+      process.exit(1);
+    }
+  }
+}
+
+function main(): void {
+  validateEntry(ENTRY);
   if (!ENTRY.includes("Dead on an hourly close above")) {
     console.error("entry is missing its exact invalidation condition");
     process.exit(1);
@@ -68,7 +85,9 @@ function main(): void {
   }
   const dir = outputDirectory();
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "entry.txt"), ENTRY + "\n", "utf8");
+  const target = join(dir, "entry.txt");
+  writeFileSync(target, ENTRY + "\n", "utf8");
+  chmodSync(target, 0o644);
 }
 
 main();
