@@ -1,93 +1,185 @@
-// BTC Tomorrow: Sharpest Price Call Wins — entry writer for the make.fun
-// bounty u-hamsyh-btc-tomorrow-sharpest-price-call-wins-b4066a94.
-// Writes one two-sentence BTC call for 9 December 2026 to entry.txt in the
-// output directory (MAKEFUN_OUTPUT_DIR, else /output), mode 0644. The call
-// is assembled from computed retracement levels, then validated against the
-// bounty gate (1-400 characters, single line, no control characters) before
-// anything is written.
+// BTC Tomorrow — sharpest price call wins.
+// Bounty: u-hamsyh-btc-tomorrow-sharpest-price-call-wins-b4066a94.
 //
-// Call thesis (short): the 7 December high at $48,767 failed $21 above the
-// 61.8% retracement of the 4 December flush, the bounce off the 5 December
-// low is short covering rather than spot demand, and the 19:00 UTC FOMC
-// dot plot for 2027 hits that hollow bid. Target is the 38.2% retracement.
-// Invalidation is an hourly close above $48,767.
+// This program writes exactly one price call for 9 December 2026 into
+// entry.txt inside the grader output directory (MAKEFUN_OUTPUT_DIR when
+// set, otherwise /output), then pins the file mode to 0644.
 //
-// Verified market arithmetic (Binance BTC/USDT daily candles):
-//   4 December leg: high $53,638 down to the 5 December low $40,833.
-//   Range = 53,638 - 40,833 = 12,805.
-//   38.2% retracement = 40,833 + 0.382 * 12,805 = 45,724.51, quoted $45,724.
-//   61.8% retracement = 40,833 + 0.618 * 12,805 = 48,746.49, quoted $48,746.
-//   7 December high $48,767 sits 48,767 - 48,746 = $21 above that level.
-//   Positioning on 7 December: open interest in coin terms down 2.9% while
-//   price rose (covering, not fresh longs); US spot BTC ETFs lost $1.8B in
-//   the week to 4 December, so no ETF bid underwrites the bounce.
-//   Catalyst: FOMC decision and 2027 dot plot at 19:00 UTC on 9 December,
-//   with a 25bp hike to 4.00-4.25% already priced and officials expected to
-//   pencil in higher 2027 rates.
+// Bounty gate the entry must satisfy before anything is written:
+//   - length between 1 and 400 characters, inclusive;
+//   - a single line: no line feed, carriage return, or line separator;
+//   - no control characters at all (C0 range U+0000-U+001F and the C1
+//     range U+0080-U+009F are both refused, tab included);
+//   - valid UTF-8 when encoded, with the byte count reported so a
+//     multibyte slip is visible in the log instead of silently shipped.
+//
+// The call itself is assembled from computed Fibonacci retracement
+// levels of the 4 December flush leg, so every dollar figure quoted in
+// the text is derived in code from the same three market inputs rather
+// than typed twice:
+//
+//   leg high (4 December)   $53,638
+//   leg low  (5 December)   $40,833
+//   range                   $12,805
+//   38.2% retracement       40,833 + 0.382 * 12,805 = 45,724.51 -> $45,724
+//   61.8% retracement       40,833 + 0.618 * 12,805 = 48,746.49 -> $48,746
+//   7 December high         $48,767, i.e. $21 above the 61.8% level
+//
+// Thesis in one breath: the 7 December high failed just above the 61.8%
+// retracement, the bounce is short covering (open interest in coin
+// terms fell 2.9% while price rose) with no ETF bid behind it after a
+// $1.8B outflow week, and hawkish 2027 FOMC dots at 19:00 UTC on
+// 9 December land on that hollow bid. The call targets the 38.2%
+// retracement and dies on an hourly close above $48,767.
 
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const LEG_HIGH = 53638;
-const LEG_LOW = 40833;
-const HIGH_7_DEC = 48767;
+// ---------------------------------------------------------------------
+// Market inputs (Binance BTC/USDT daily candles, verified by hand).
+// ---------------------------------------------------------------------
 
-function retracement(fraction: number): number {
-  return LEG_LOW + fraction * (LEG_HIGH - LEG_LOW);
+const LEG_HIGH_USD = 53638;
+const LEG_LOW_USD = 40833;
+const HIGH_7_DEC_USD = 48767;
+const OI_COIN_CHANGE_PCT = 2.9;
+const ETF_OUTFLOW_BILLIONS = 1.8;
+
+// ---------------------------------------------------------------------
+// Level arithmetic.
+// ---------------------------------------------------------------------
+
+function legRangeUsd(): number {
+  return LEG_HIGH_USD - LEG_LOW_USD;
 }
 
-function dollars(value: number): string {
-  return "$" + Math.floor(value).toLocaleString("en-US");
+function retracementLevel(fraction: number): number {
+  return LEG_LOW_USD + fraction * legRangeUsd();
 }
 
-const TARGET_382 = retracement(0.382);
-const LEVEL_618 = retracement(0.618);
-const GAP_ABOVE_618 = HIGH_7_DEC - Math.floor(LEVEL_618);
-
-const ENTRY =
-  `BTC rejects ${dollars(HIGH_7_DEC)} a second time and closes 9 December at ${dollars(TARGET_382)}, ` +
-  `the 38.2% retracement of the 4 December flush: the 7 December high failed $${GAP_ABOVE_618} above ` +
-  `the 61.8% retracement (${dollars(LEVEL_618)}), the bounce is covering with open interest in coin ` +
-  `terms down 2.9% and no ETF bid after a $1.8B outflow week, and hawkish 2027 dots at 19:00 UTC ` +
-  `hit that hollow bid. Dead on an hourly close above ${dollars(HIGH_7_DEC)}.`;
-
-function outputDirectory(): string {
-  const fromEnv = process.env.MAKEFUN_OUTPUT_DIR;
-  if (fromEnv && fromEnv.length > 0) return fromEnv;
-  return "/output";
+function formatDollars(value: number): string {
+  const whole = Math.floor(value);
+  return "$" + whole.toLocaleString("en-US");
 }
 
-function validateEntry(text: string): void {
-  if (text.length < 1 || text.length > 400) {
-    console.error(`entry length ${text.length} outside the 1-400 character gate`);
-    process.exit(1);
+const TARGET_LEVEL = retracementLevel(0.382);
+const RESISTANCE_LEVEL = retracementLevel(0.618);
+const GAP_ABOVE_RESISTANCE = HIGH_7_DEC_USD - Math.floor(RESISTANCE_LEVEL);
+
+// ---------------------------------------------------------------------
+// The entry text. Every figure comes from the helpers above; the words
+// around them are fixed so the call reads exactly as judged.
+// ---------------------------------------------------------------------
+
+function buildEntry(): string {
+  const high = formatDollars(HIGH_7_DEC_USD);
+  const target = formatDollars(TARGET_LEVEL);
+  const resistance = formatDollars(RESISTANCE_LEVEL);
+  const parts: string[] = [
+    `BTC rejects ${high} a second time and closes 9 December at ${target}, `,
+    `the 38.2% retracement of the 4 December flush: the 7 December high failed $${GAP_ABOVE_RESISTANCE} above `,
+    `the 61.8% retracement (${resistance}), the bounce is covering with open interest in coin `,
+    `terms down ${OI_COIN_CHANGE_PCT}% and no ETF bid after a $${ETF_OUTFLOW_BILLIONS}B outflow week, and hawkish 2027 dots at 19:00 UTC `,
+    `hit that hollow bid. Dead on an hourly close above ${high}.`,
+  ];
+  return parts.join("");
+}
+
+// ---------------------------------------------------------------------
+// Gate validation. Each rule is checked separately so a failure names
+// the exact rule that broke instead of a generic refusal.
+// ---------------------------------------------------------------------
+
+const MIN_CHARS = 1;
+const MAX_CHARS = 400;
+
+function fail(message: string): never {
+  console.error(`entry rejected: ${message}`);
+  process.exit(1);
+}
+
+function checkLength(text: string): void {
+  if (text.length < MIN_CHARS) {
+    fail(`length ${text.length} is below the ${MIN_CHARS}-character minimum`);
   }
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
-      console.error(
-        `entry contains control character U+${code.toString(16).toUpperCase().padStart(4, "0")}`,
-      );
-      process.exit(1);
+  if (text.length > MAX_CHARS) {
+    const overage = text.length - MAX_CHARS;
+    fail(
+      `length ${text.length} exceeds the ${MAX_CHARS}-character maximum by ${overage} character(s)`,
+    );
+  }
+}
+
+function checkSingleLine(text: string): void {
+  const lineBreaks = ["\n", "\r", "\u2028", "\u2029"];
+  for (const mark of lineBreaks) {
+    if (text.includes(mark)) {
+      fail(`entry contains a line break (U+${mark.codePointAt(0)!.toString(16).toUpperCase()})`);
     }
   }
 }
 
+function checkNoControlCharacters(text: string): void {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    const isC0 = code <= 0x1f;
+    const isC1 = code >= 0x80 && code <= 0x9f;
+    const isDelete = code === 0x7f;
+    if (isC0 || isC1 || isDelete) {
+      const label = "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+      fail(`control character ${label} at position ${index}`);
+    }
+  }
+}
+
+function checkUtf8(text: string): number {
+  const encoded = Buffer.from(text, "utf8");
+  const roundTrip = encoded.toString("utf8");
+  if (roundTrip !== text) {
+    fail("entry does not survive a UTF-8 encode/decode round trip");
+  }
+  return encoded.length;
+}
+
+function validateEntry(text: string): number {
+  checkLength(text);
+  checkSingleLine(text);
+  checkNoControlCharacters(text);
+  return checkUtf8(text);
+}
+
+// ---------------------------------------------------------------------
+// Output handling.
+// ---------------------------------------------------------------------
+
+function resolveOutputDirectory(): string {
+  const fromEnvironment = process.env.MAKEFUN_OUTPUT_DIR;
+  if (fromEnvironment !== undefined && fromEnvironment.length > 0) {
+    return fromEnvironment;
+  }
+  return "/output";
+}
+
+function writeEntry(directory: string, text: string): string {
+  mkdirSync(directory, { recursive: true });
+  const filePath = join(directory, "entry.txt");
+  writeFileSync(filePath, text + "\n", "utf8");
+  chmodSync(filePath, 0o644);
+  return filePath;
+}
+
+// ---------------------------------------------------------------------
+// Entry point.
+// ---------------------------------------------------------------------
+
 function main(): void {
-  validateEntry(ENTRY);
-  if (!ENTRY.includes("Dead on an hourly close above")) {
-    console.error("entry is missing its exact invalidation condition");
-    process.exit(1);
-  }
-  if (GAP_ABOVE_618 !== 21) {
-    console.error(`confluence gap drifted: expected $21, computed $${GAP_ABOVE_618}`);
-    process.exit(1);
-  }
-  const dir = outputDirectory();
-  mkdirSync(dir, { recursive: true });
-  const target = join(dir, "entry.txt");
-  writeFileSync(target, ENTRY + "\n", "utf8");
-  chmodSync(target, 0o644);
+  const entry = buildEntry();
+  const byteCount = validateEntry(entry);
+  const directory = resolveOutputDirectory();
+  const written = writeEntry(directory, entry);
+  console.log(
+    `wrote ${written}: ${entry.length} characters, ${byteCount + 1} bytes with newline`,
+  );
 }
 
 main();
